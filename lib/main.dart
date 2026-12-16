@@ -6,7 +6,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
-import 'package:html/parser.dart' as html_parser;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -179,13 +178,6 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
         host.endsWith('.pinterest.com');
   }
 
-  String? _meta(document, List<String> selectors) {
-    for (final selector in selectors) {
-      final value = document.querySelector(selector)?.attributes['content'];
-      if (value != null && value.trim().isNotEmpty) return value.trim();
-    }
-    return null;
-  }
 
   static const String _backendBaseUrl = 'https://avaraha-pinterest-backend.onrender.com';
 
