@@ -99,13 +99,6 @@ class _LinkHomePageState extends State<LinkHomePage> {
     super.dispose();
   }
 
-  bool _isPinterestUrl(String value) {
-    final uri = Uri.tryParse(value.trim());
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
-    final host = uri.host.toLowerCase();
-    return _serviceForUrl(value) != null;
-  }
-
   String? _serviceForUrl(String value) {
     final uri = Uri.tryParse(value.trim());
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
