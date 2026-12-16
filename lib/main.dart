@@ -57,6 +57,8 @@ class _LinkHomePageState extends State<LinkHomePage> {
 
   final TextEditingController _linkController = TextEditingController();
   StreamSubscription<dynamic>? _shareSubscription;
+  String? _message;
+  bool _isValid = false;
 
   @override
   void initState() {
@@ -88,8 +90,6 @@ class _LinkHomePageState extends State<LinkHomePage> {
           : 'متن اشتراک‌گذاری‌شده دریافت شد؛ لطفاً لینک Pinterest را بررسی کنید.';
     });
   }
-  String? _message;
-  bool _isValid = false;
 
   @override
   void dispose() {
