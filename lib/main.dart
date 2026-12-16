@@ -13,7 +13,7 @@ class PinterestDownloaderApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Pinterest Downloader',
+      title: 'آوا و رها',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -147,7 +147,7 @@ class _LinkHomePageState extends State<LinkHomePage> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text(
-            'Pinterest Downloader',
+            'آوا و رها',
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
           centerTitle: true,
