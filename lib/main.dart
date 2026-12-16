@@ -241,10 +241,12 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
         throw Exception('نشانی فایل رسانه معتبر نیست.');
       }
 
-      final looksLikeVideo = directVideo != null && resolved == directVideo.replaceFirst('//', 'https://');
-      final kind = looksLikeVideo || uri.path.toLowerCase().contains('.mp4')
-          ? MediaKind.video
-          : MediaKind.image;
+      final mediaPath = uri.path.toLowerCase();
+      if (mediaPath.endsWith('.m3u8')) {
+        throw Exception('این پین فقط پخش زنده HLS ارائه می‌کند و هنوز دانلود مستقیم آن پشتیبانی نمی‌شود.');
+      }
+      final looksLikeVideo = directVideo != null && mediaPath.endsWith('.mp4');
+      final kind = looksLikeVideo ? MediaKind.video : MediaKind.image;
 
       if (!mounted) return;
       setState(() {
@@ -282,7 +284,16 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
 
     try {
       final directory = await getTemporaryDirectory();
-      final extension = media.kind == MediaKind.video ? 'mp4' : 'jpg';
+      final mediaPath = Uri.parse(media.url).path.toLowerCase();
+      final extension = media.kind == MediaKind.video
+          ? 'mp4'
+          : mediaPath.endsWith('.png')
+              ? 'png'
+              : mediaPath.endsWith('.webp')
+                  ? 'webp'
+                  : mediaPath.endsWith('.gif')
+                      ? 'gif'
+                      : 'jpg';
       final filePath =
           '${directory.path}/avaraha_${DateTime.now().millisecondsSinceEpoch}.$extension';
       await _dio.download(
