@@ -1,0 +1,48 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.35.7"
+          cache: true
+
+      - name: Generate Android platform scaffolding
+        run: flutter create --platforms=android --org com.izadimbi --project-name pinterest_downloader .
+
+      - name: Apply Android Share integration
+        run: |
+          mkdir -p android/app/src/main/kotlin/com/izadimbi/pinterest_downloader
+          cp tool/android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp tool/android/MainActivity.kt android/app/src/main/kotlin/com/izadimbi/pinterest_downloader/MainActivity.kt
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pinterest-Downloader-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
