@@ -237,7 +237,7 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
         final scripts = document.querySelectorAll('script').map((e) => e.text).join('\n');
         final patterns = <RegExp>[
           RegExp(r'"video_url"\s*:\s*"([^"]+)"', caseSensitive: false),
-          RegExp(r'"url"\\s*:\\s*"(https?:\\\\?/\\\\?/[^"]+\\.mp4[^"]*)"', caseSensitive: false),
+          RegExp(r'"url"\s*:\s*"(https?:\\?/\\?/[^"]+\.mp4[^"]*)"', caseSensitive: false),
           RegExp(r'(https?:\\?/\\?/[^"\s]+\.mp4(?:\?[^"\s]*)?)', caseSensitive: false),
         ];
         for (final pattern in patterns) {
