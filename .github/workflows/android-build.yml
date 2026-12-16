@@ -36,6 +36,9 @@ jobs:
           test -s assest/1766602642474.jpg
           file assest/1766602642474.jpg
 
+      - name: Resolve dependencies
+        run: flutter pub get
+
       - name: Generate launcher icons with Flutter tooling
         run: dart run flutter_launcher_icons
 
