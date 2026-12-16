@@ -168,29 +168,37 @@ class _LinkHomePageState extends State<LinkHomePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      width: 104,
-                      height: 104,
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(26),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.06),
-                            blurRadius: 16,
-                            offset: const Offset(0, 5),
+                    Center(
+                      child: Container(
+                        width: 184,
+                        height: 184,
+                        padding: const EdgeInsets.all(17),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xFFF0EDFF),
+                              Color(0xFFE5E0FF),
+                              Color(0xFFF9F7FF),
+                            ],
                           ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF6254C7).withValues(alpha: 0.13),
+                              blurRadius: 28,
+                              spreadRadius: 2,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
                         child: Image.asset(
                           'assest/1766602642474.jpg',
                           fit: BoxFit.contain,
                           errorBuilder: (_, __, ___) => const Icon(
                             Icons.download_rounded,
-                            size: 48,
+                            size: 64,
                             color: Color(0xFF6254C7),
                           ),
                         ),
