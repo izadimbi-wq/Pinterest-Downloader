@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:async';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -51,12 +52,48 @@ class LinkHomePage extends StatefulWidget {
 }
 
 class _LinkHomePageState extends State<LinkHomePage> {
+  static const MethodChannel _shareMethod = MethodChannel('com.izadimbi.pinterest_downloader/share');
+  static const EventChannel _shareEvents = EventChannel('com.izadimbi.pinterest_downloader/share_events');
+
   final TextEditingController _linkController = TextEditingController();
+  StreamSubscription<dynamic>? _shareSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _shareSubscription = _shareEvents.receiveBroadcastStream().listen(
+      (dynamic value) => _acceptSharedText(value?.toString()),
+      onError: (_) {},
+    );
+    _loadInitialShare();
+  }
+
+  Future<void> _loadInitialShare() async {
+    try {
+      final value = await _shareMethod.invokeMethod<String>('getInitialSharedText');
+      _acceptSharedText(value);
+    } on PlatformException {
+      // The app can still accept links through paste if native sharing is unavailable.
+    }
+  }
+
+  void _acceptSharedText(String? raw) {
+    if (!mounted || raw == null || raw.trim().isEmpty) return;
+    final candidate = raw.trim().split(RegExp(r'\\s+')).first;
+    setState(() {
+      _linkController.text = candidate;
+      _isValid = _isPinterestUrl(candidate);
+      _message = _isValid
+          ? 'لینک از طریق اشتراک‌گذاری دریافت شد.'
+          : 'متن اشتراک‌گذاری‌شده دریافت شد؛ لطفاً لینک Pinterest را بررسی کنید.';
+    });
+  }
   String? _message;
   bool _isValid = false;
 
   @override
   void dispose() {
+    _shareSubscription?.cancel();
     _linkController.dispose();
     super.dispose();
   }
