@@ -220,19 +220,45 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
         'meta[name="twitter:image"]',
       ]);
 
+      // Pinterest often embeds the actual MP4 URL in page JSON rather than
+      // exposing it through Open Graph metadata.
       String? directVideo = videoUrl;
       final videoSource = document.querySelector('video source')?.attributes['src'] ??
           document.querySelector('video')?.attributes['src'];
       directVideo ??= videoSource;
 
-      final candidate = directVideo != null &&
-              (directVideo.startsWith('http') ||
-                  directVideo.startsWith('//'))
-          ? directVideo
+      String normalizeEmbeddedUrl(String value) => value
+          .replaceAll(r'\\u002F', '/')
+          .replaceAll(r'\\/', '/')
+          .replaceAll('&amp;', '&')
+          .replaceAll('\\u003D', '=');
+
+      if (directVideo == null || directVideo.isEmpty) {
+        final scripts = document.querySelectorAll('script').map((e) => e.text).join('\\n');
+        final patterns = <RegExp>[
+          RegExp(r'"video_url"\\s*:\\s*"([^"]+)"', caseSensitive: false),
+          RegExp(r'"url"\\s*:\\s*"(https?:\\\\?/\\\\?/[^"]+\\.mp4[^"]*)"', caseSensitive: false),
+          RegExp(r'(https?:\\\\?/\\\\?/[^"\\s]+\\.mp4(?:\\?[^"\\s]*)?)', caseSensitive: false),
+        ];
+        for (final pattern in patterns) {
+          final match = pattern.firstMatch(scripts);
+          if (match != null) {
+            directVideo = normalizeEmbeddedUrl(match.group(1)!);
+            break;
+          }
+        }
+      }
+
+      final videoCandidate = directVideo == null
+          ? null
+          : normalizeEmbeddedUrl(directVideo);
+      final candidate = videoCandidate != null &&
+              (videoCandidate.startsWith('http') || videoCandidate.startsWith('//'))
+          ? videoCandidate
           : imageUrl;
       if (candidate == null) {
         throw Exception(
-          'Pinterest فایل رسانه را در اطلاعات عمومی صفحه ارائه نکرد. ممکن است پین خصوصی، محدود یا نیازمند ورود باشد.',
+          'فایل رسانه در اطلاعات عمومی این پین پیدا نشد؛ ممکن است خصوصی، محدود یا نیازمند ورود باشد.',
         );
       }
 
@@ -244,9 +270,10 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
 
       final mediaPath = uri.path.toLowerCase();
       if (mediaPath.endsWith('.m3u8')) {
-        throw Exception('این پین فقط پخش زنده HLS ارائه می‌کند و هنوز دانلود مستقیم آن پشتیبانی نمی‌شود.');
+        throw Exception('این پین فقط جریان HLS ارائه می‌کند؛ دانلود مستقیم این قالب هنوز پشتیبانی نمی‌شود.');
       }
-      final looksLikeVideo = directVideo != null && mediaPath.endsWith('.mp4');
+      final looksLikeVideo = videoCandidate != null &&
+          (mediaPath.endsWith('.mp4') || mediaPath.contains('/video/'));
       final kind = looksLikeVideo ? MediaKind.video : MediaKind.image;
 
       if (!mounted) return;
