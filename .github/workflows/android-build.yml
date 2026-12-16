@@ -31,6 +31,28 @@ jobs:
       - name: Generate Android platform scaffolding
         run: flutter create --platforms=android --org com.izadimbi --project-name pinterest_downloader .
 
+      - name: Generate launcher icons from approved logo
+        run: |
+          set -e
+          mkdir -p android/app/src/main/res/drawable-nodpi
+          mkdir -p android/app/src/main/res/mipmap-mdpi
+          mkdir -p android/app/src/main/res/mipmap-hdpi
+          mkdir -p android/app/src/main/res/mipmap-xhdpi
+          mkdir -p android/app/src/main/res/mipmap-xxhdpi
+          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
+          mkdir -p android/app/src/main/res/mipmap-anydpi-v26
+          convert assest/1766602642474.jpg -auto-orient -thumbnail 420x420\> -gravity center -background white -extent 512x512 android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
+          for spec in "mdpi 48" "hdpi 72" "xhdpi 96" "xxhdpi 144" "xxxhdpi 192"; do
+            set -- $spec
+            convert android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png -resize ${2}x${2} android/app/src/main/res/mipmap-${1}/ic_launcher.png
+          done
+          cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@android:color/white" />
+              <foreground android:drawable="@drawable-nodpi/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
       - name: Apply Android Share integration
         run: |
           mkdir -p android/app/src/main/kotlin/com/izadimbi/pinterest_downloader
