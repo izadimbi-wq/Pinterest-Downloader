@@ -1,6 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:async';
+import 'package:gal/gal.dart';
+import 'package:html/parser.dart' as html_parser;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -11,54 +18,99 @@ class AvaRahaApp extends StatelessWidget {
   const AvaRahaApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'آوا و رها',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF6254C7),
-          brightness: Brightness.light,
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF8F8FA),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFFE5E5E9)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFFE5E5E9)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFF6254C7), width: 1.5),
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'آوا و رها',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF6254C7)),
+          scaffoldBackgroundColor: const Color(0xFFF8F8FA),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: const BorderSide(color: Color(0xFFE5E5E9)),
+            ),
           ),
         ),
-      ),
-      home: const LinkHomePage(),
-    );
-  }
+        home: const DownloaderHomePage(),
+      );
 }
 
-class LinkHomePage extends StatefulWidget {
-  const LinkHomePage({super.key});
+enum MediaKind { image, video }
+
+class PinterestMedia {
+  const PinterestMedia({
+    required this.url,
+    required this.kind,
+    required this.pageUrl,
+    this.title,
+  });
+
+  final String url;
+  final MediaKind kind;
+  final String pageUrl;
+  final String? title;
+}
+
+class DownloadRecord {
+  const DownloadRecord({
+    required this.name,
+    required this.kind,
+    required this.savedAt,
+  });
+
+  final String name;
+  final String kind;
+  final String savedAt;
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'kind': kind,
+        'savedAt': savedAt,
+      };
+
+  factory DownloadRecord.fromJson(Map<String, dynamic> json) => DownloadRecord(
+        name: json['name'] as String? ?? 'Pinterest media',
+        kind: json['kind'] as String? ?? 'image',
+        savedAt: json['savedAt'] as String? ?? '',
+      );
+}
+
+class DownloaderHomePage extends StatefulWidget {
+  const DownloaderHomePage({super.key});
 
   @override
-  State<LinkHomePage> createState() => _LinkHomePageState();
+  State<DownloaderHomePage> createState() => _DownloaderHomePageState();
 }
 
-class _LinkHomePageState extends State<LinkHomePage> {
-  static const MethodChannel _shareMethod = MethodChannel('com.izadimbi.pinterest_downloader/share');
-  static const EventChannel _shareEvents = EventChannel('com.izadimbi.pinterest_downloader/share_events');
+class _DownloaderHomePageState extends State<DownloaderHomePage> {
+  static const MethodChannel _shareMethod =
+      MethodChannel('com.izadimbi.pinterest_downloader/share');
+  static const EventChannel _shareEvents =
+      EventChannel('com.izadimbi.pinterest_downloader/share_events');
 
   final TextEditingController _linkController = TextEditingController();
+  final Dio _dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 20),
+    receiveTimeout: const Duration(seconds: 45),
+    followRedirects: true,
+    maxRedirects: 8,
+    headers: {
+      'User-Agent':
+          'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+  ));
+
   StreamSubscription<dynamic>? _shareSubscription;
+  PinterestMedia? _media;
+  List<DownloadRecord> _history = [];
   String? _message;
-  bool _isValid = false;
+  bool _busy = false;
+  double _progress = 0;
+  bool _downloading = false;
 
   @override
   void initState() {
@@ -68,6 +120,33 @@ class _LinkHomePageState extends State<LinkHomePage> {
       onError: (_) {},
     );
     _loadInitialShare();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final values = prefs.getStringList('download_history') ?? [];
+    if (!mounted) return;
+    setState(() {
+      _history = values.map((value) {
+        try {
+          return DownloadRecord.fromJson(jsonDecode(value) as Map<String, dynamic>);
+        } catch (_) {
+          return null;
+        }
+      }).whereType<DownloadRecord>().toList();
+    });
+  }
+
+  Future<void> _saveHistory(DownloadRecord record) async {
+    _history.insert(0, record);
+    if (_history.length > 50) _history = _history.take(50).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'download_history',
+      _history.map((item) => jsonEncode(item.toJson())).toList(),
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadInitialShare() async {
@@ -75,20 +154,207 @@ class _LinkHomePageState extends State<LinkHomePage> {
       final value = await _shareMethod.invokeMethod<String>('getInitialSharedText');
       _acceptSharedText(value);
     } on PlatformException {
-      // The app can still accept links through paste if native sharing is unavailable.
+      // Manual link entry remains available.
     }
   }
 
   void _acceptSharedText(String? raw) {
     if (!mounted || raw == null || raw.trim().isEmpty) return;
-    final candidate = raw.trim().split(RegExp(r'\s+')).first;
+    final match = RegExp(r'https?://\S+', caseSensitive: false).firstMatch(raw);
+    final candidate = (match?.group(0) ?? raw).replaceAll(RegExp(r'[),.]+$'), '');
     setState(() {
       _linkController.text = candidate;
-      final service = _serviceForUrl(candidate);
-      _isValid = service != null;
-      _message = _isValid
-          ? 'لینک $service از طریق اشتراک‌گذاری دریافت شد.'
-          : 'متن اشتراک‌گذاری‌شده دریافت شد؛ لطفاً نشانی لینک را بررسی کنید.';
+      _media = null;
+      _message = 'لینک دریافت شد؛ برای شناسایی رسانه، دکمه بررسی را بزنید.';
+    });
+  }
+
+  bool _isPinterestUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+    final host = uri.host.toLowerCase();
+    return host == 'pin.it' ||
+        host == 'pinterest.com' ||
+        host.endsWith('.pinterest.com');
+  }
+
+  String? _meta(document, List<String> selectors) {
+    for (final selector in selectors) {
+      final value = document.querySelector(selector)?.attributes['content'];
+      if (value != null && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
+  Future<void> _inspectLink() async {
+    final input = _linkController.text.trim();
+    if (!_isPinterestUrl(input)) {
+      setState(() {
+        _media = null;
+        _message = 'فعلاً فقط لینک‌های Pinterest و pin.it پشتیبانی می‌شوند.';
+      });
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _media = null;
+      _message = 'در حال بررسی صفحه و شناسایی فایل اصلی…';
+    });
+
+    try {
+      final response = await _dio.get<String>(
+        input,
+        options: Options(responseType: ResponseType.plain),
+      );
+      final pageUrl = response.realUri.toString();
+      final document = html_parser.parse(response.data ?? '');
+      final videoUrl = _meta(document, [
+        'meta[property="og:video:secure_url"]',
+        'meta[property="og:video"]',
+        'meta[name="twitter:player:stream"]',
+      ]);
+      final imageUrl = _meta(document, [
+        'meta[property="og:image"]',
+        'meta[name="twitter:image"]',
+      ]);
+
+      String? directVideo = videoUrl;
+      final videoSource = document.querySelector('video source')?.attributes['src'] ??
+          document.querySelector('video')?.attributes['src'];
+      directVideo ??= videoSource;
+
+      final candidate = directVideo != null &&
+              (directVideo.startsWith('http') ||
+                  directVideo.startsWith('//'))
+          ? directVideo
+          : imageUrl;
+      if (candidate == null) {
+        throw Exception(
+          'Pinterest فایل رسانه را در اطلاعات عمومی صفحه ارائه نکرد. ممکن است پین خصوصی، محدود یا نیازمند ورود باشد.',
+        );
+      }
+
+      final resolved = candidate.startsWith('//') ? 'https:$candidate' : candidate;
+      final uri = Uri.tryParse(resolved);
+      if (uri == null || !uri.hasScheme || !(uri.scheme == 'https' || uri.scheme == 'http')) {
+        throw Exception('نشانی فایل رسانه معتبر نیست.');
+      }
+
+      final looksLikeVideo = directVideo != null && resolved == directVideo.replaceFirst('//', 'https://');
+      final kind = looksLikeVideo || uri.path.toLowerCase().contains('.mp4')
+          ? MediaKind.video
+          : MediaKind.image;
+
+      if (!mounted) return;
+      setState(() {
+        _media = PinterestMedia(
+          url: resolved,
+          kind: kind,
+          pageUrl: pageUrl,
+          title: document.querySelector('title')?.text.trim(),
+        );
+        _message = kind == MediaKind.video
+            ? 'ویدئو شناسایی شد. برای ذخیره در گالری دانلود را بزنید.'
+            : 'تصویر شناسایی شد. برای ذخیره در گالری دانلود را بزنید.';
+      });
+    } on DioException catch (error) {
+      if (!mounted) return;
+      setState(() => _message =
+          'دریافت اطلاعات صفحه ناموفق بود: ${error.message ?? 'خطای شبکه'}');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _message = error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _downloadMedia() async {
+    final media = _media;
+    if (media == null || _downloading) return;
+
+    setState(() {
+      _downloading = true;
+      _progress = 0;
+      _message = 'در حال دانلود فایل اصلی…';
+    });
+
+    try {
+      final directory = await getTemporaryDirectory();
+      final extension = media.kind == MediaKind.video ? 'mp4' : 'jpg';
+      final filePath =
+          '${directory.path}/avaraha_${DateTime.now().millisecondsSinceEpoch}.$extension';
+      await _dio.download(
+        media.url,
+        filePath,
+        onReceiveProgress: (received, total) {
+          if (total > 0 && mounted) {
+            setState(() => _progress = received / total);
+          }
+        },
+        options: Options(
+          headers: {'Referer': media.pageUrl},
+          receiveTimeout: const Duration(minutes: 3),
+        ),
+      );
+
+      final file = File(filePath);
+      if (!await file.exists() || await file.length() < 1024) {
+        throw Exception('فایل دریافتی معتبر نیست یا ناقص است.');
+      }
+
+      if (media.kind == MediaKind.video) {
+        await Gal.putVideo(filePath, album: 'AvaRaha');
+      } else {
+        await Gal.putImage(filePath, album: 'AvaRaha');
+      }
+
+      await _saveHistory(DownloadRecord(
+        name: media.kind == MediaKind.video ? 'Pinterest video.mp4' : 'Pinterest image.jpg',
+        kind: media.kind.name,
+        savedAt: DateTime.now().toIso8601String(),
+      ));
+
+      if (!mounted) return;
+      setState(() => _message = 'دانلود کامل شد و فایل در گالری گوشی ذخیره شد.');
+    } on GalException catch (error) {
+      if (!mounted) return;
+      setState(() => _message =
+          'فایل دانلود شد، اما ذخیره در گالری انجام نشد: ${error.type.name}');
+    } on DioException catch (error) {
+      if (!mounted) return;
+      setState(() => _message =
+          'دانلود ناموفق بود: ${error.message ?? 'خطای شبکه'}');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _message = error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  Future<void> _pasteLink() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final value = data?.text?.trim();
+    if (value == null || value.isEmpty) {
+      setState(() => _message = 'لینکی در حافظه کپی‌شده وجود ندارد.');
+      return;
+    }
+    _linkController.text = value;
+    setState(() {
+      _media = null;
+      _message = 'لینک چسبانده شد؛ اکنون آن را بررسی کنید.';
+    });
+  }
+
+  void _clearLink() {
+    _linkController.clear();
+    setState(() {
+      _media = null;
+      _message = null;
+      _progress = 0;
     });
   }
 
@@ -96,236 +362,196 @@ class _LinkHomePageState extends State<LinkHomePage> {
   void dispose() {
     _shareSubscription?.cancel();
     _linkController.dispose();
+    _dio.close();
     super.dispose();
   }
 
-  String? _serviceForUrl(String value) {
-    final uri = Uri.tryParse(value.trim());
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
-    final host = uri.host.toLowerCase();
-    if (host == 'pinterest.com' || host.endsWith('.pinterest.com') || host == 'pin.it') return 'Pinterest';
-    if (host == 'instagram.com' || host.endsWith('.instagram.com')) return 'Instagram';
-    if (host == 'youtube.com' || host.endsWith('.youtube.com') || host == 'youtu.be') return 'YouTube';
-    if (host == 'tiktok.com' || host.endsWith('.tiktok.com')) return 'TikTok';
-    if (host == 'facebook.com' || host.endsWith('.facebook.com') || host == 'fb.watch') return 'Facebook';
-    if (host == 'x.com' || host.endsWith('.x.com') || host == 'twitter.com' || host.endsWith('.twitter.com')) return 'X';
-    return null;
-  }
-
-  void _checkLink() {
-    final value = _linkController.text.trim();
-    final service = _serviceForUrl(value);
-    final valid = service != null;
-    setState(() {
-      _isValid = valid;
-      _message = value.isEmpty
-          ? 'ابتدا لینک محتوا را وارد کنید.'
-          : valid
-              ? 'لینک $service شناسایی شد. پشتیبانی از دریافت محتوا برای این سرویس به‌صورت مرحله‌ای فعال می‌شود.'
-              : 'این لینک از سرویس‌های شناخته‌شده پشتیبانی‌شده نیست.';
-    });
-  }
-
-  Future<void> _pasteLink() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final value = data?.text?.trim();
-    if (!mounted) return;
-    if (value == null || value.isEmpty) {
-      setState(() => _message = 'متنی در حافظه کپی‌شده وجود ندارد.');
-      return;
-    }
-    _linkController.text = value;
-    _checkLink();
-  }
-
-  void _clearLink() {
-    _linkController.clear();
-    setState(() {
-      _message = null;
-      _isValid = false;
-    });
-  }
-
   @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text(
-            'آوا و رها',
-            style: TextStyle(fontWeight: FontWeight.w700),
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('آوا و رها',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            centerTitle: true,
+            backgroundColor: Colors.transparent,
           ),
-          centerTitle: true,
-          backgroundColor: Colors.transparent,
-        ),
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 184,
-                        height: 184,
-                        padding: const EdgeInsets.all(17),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color(0xFFF0EDFF),
-                              Color(0xFFE5E0FF),
-                              Color(0xFFF9F7FF),
-                            ],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF6254C7).withValues(alpha: 0.13),
-                              blurRadius: 28,
-                              spreadRadius: 2,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
-                        child: Image.asset(
-                          'assest/1766602642474.jpg',
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) => const Icon(
-                            Icons.download_rounded,
-                            size: 64,
-                            color: Color(0xFF6254C7),
-                          ),
-                        ),
-                      ),
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+              children: [
+                Center(
+                  child: Image.asset(
+                    'assest/1766602642474.jpg',
+                    height: 104,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'دانلود از Pinterest',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'لینک پین را به اشتراک بگذارید یا اینجا وارد کنید.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Color(0xFF666670), height: 1.7),
+                ),
+                const SizedBox(height: 24),
+                TextField(
+                  controller: _linkController,
+                  keyboardType: TextInputType.url,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.left,
+                  onChanged: (_) => setState(() {
+                    _media = null;
+                    _message = null;
+                  }),
+                  decoration: InputDecoration(
+                    hintText: 'https://www.pinterest.com/pin/…',
+                    prefixIcon: const Icon(Icons.link),
+                    suffixIcon: IconButton(
+                      onPressed: _clearLink,
+                      icon: const Icon(Icons.close),
                     ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'دانلود از شبکه‌های اجتماعی',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 10),
-                    const Text(
-                      'لینک محتوا را از برنامه موردنظر به اشتراک بگذارید یا اینجا وارد کنید.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14,
-                        height: 1.8,
-                        color: Color(0xFF666670),
-                      ),
-                    ),
-                    const SizedBox(height: 30),
-                    TextField(
-                      controller: _linkController,
-                      keyboardType: TextInputType.url,
-                      textDirection: TextDirection.ltr,
-                      textAlign: TextAlign.left,
-                      onChanged: (_) => setState(() {
-                        _message = null;
-                        _isValid = false;
-                      }),
-                      decoration: InputDecoration(
-                        hintText: 'لینک Pinterest، Instagram، YouTube و ...',
-                        hintStyle: const TextStyle(fontSize: 13),
-                        prefixIcon: const Icon(Icons.link_rounded),
-                        suffixIcon: IconButton(
-                          tooltip: 'پاک کردن',
-                          onPressed: _clearLink,
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: _pasteLink,
-                      icon: const Icon(Icons.content_paste_rounded),
-                      label: const Text('چسباندن لینک کپی‌شده'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      onPressed: _checkLink,
-                      icon: const Icon(Icons.search_rounded),
-                      label: const Text('بررسی لینک'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFE60023),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(54),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                      ),
-                    ),
-                    if (_message != null) ...[
-                      const SizedBox(height: 18),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: _isValid
-                              ? const Color(0xFFEAF7EF)
-                              : const Color(0xFFFFF1F0),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              _isValid
-                                  ? Icons.check_circle_outline
-                                  : Icons.info_outline,
-                              color: _isValid
-                                  ? const Color(0xFF21864A)
-                                  : const Color(0xFFB5473C),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                _message!,
-                                style: const TextStyle(height: 1.6),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 28),
-                    const Divider(),
-                    const SizedBox(height: 12),
-                    const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _pasteLink,
+                  icon: const Icon(Icons.content_paste),
+                  label: const Text('چسباندن لینک'),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: _busy || _downloading ? null : _inspectLink,
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.search),
+                  label: Text(_busy ? 'در حال بررسی…' : 'شناسایی تصویر یا ویدئو'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    backgroundColor: const Color(0xFF6254C7),
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+                if (_media != null) ...[
+                  const SizedBox(height: 18),
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
                       children: [
-                        Icon(Icons.share_rounded, size: 18, color: Color(0xFF777780)),
-                        SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'برای اشتراک‌گذاری مستقیم، در Pinterest گزینه Share را بزنید و این برنامه را انتخاب کنید.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Color(0xFF777780),
-                              fontSize: 12,
-                              height: 1.7,
-                            ),
+                        Container(
+                          height: 92,
+                          alignment: Alignment.center,
+                          color: const Color(0xFFF0EDFF),
+                          child: Icon(
+                            _media!.kind == MediaKind.video
+                                ? Icons.play_circle_fill_rounded
+                                : Icons.image_rounded,
+                            size: 54,
+                            color: const Color(0xFF6254C7),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _media!.kind == MediaKind.video
+                                      ? 'ویدئوی Pinterest آماده دانلود است'
+                                      : 'تصویر Pinterest آماده دانلود است',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              const Icon(Icons.check_circle,
+                                  color: Colors.green),
+                            ],
                           ),
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (_downloading) ...[
+                    LinearProgressIndicator(value: _progress == 0 ? null : _progress),
+                    const SizedBox(height: 6),
+                    Text(
+                      _progress > 0
+                          ? '${(_progress * 100).toStringAsFixed(0)}٪'
+                          : 'در حال دریافت فایل…',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  FilledButton.icon(
+                    onPressed: _downloading ? null : _downloadMedia,
+                    icon: const Icon(Icons.download_rounded),
+                    label: Text(_downloading ? 'در حال دانلود…' : 'دانلود و ذخیره در گالری'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(54),
+                      backgroundColor: const Color(0xFFE60023),
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+                if (_message != null) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: _message!.contains('ناموفق') ||
+                              _message!.contains('نشد') ||
+                              _message!.contains('محدود')
+                          ? const Color(0xFFFFF1F0)
+                          : const Color(0xFFEAF7EF),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(_message!, style: const TextStyle(height: 1.6)),
+                  ),
+                ],
+                const SizedBox(height: 26),
+                const Divider(),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text('تاریخچه دانلودها',
+                          style: TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                    Text('${_history.length} فایل',
+                        style: const TextStyle(color: Colors.grey)),
                   ],
                 ),
-              ),
+                const SizedBox(height: 8),
+                if (_history.isEmpty)
+                  const Text('هنوز فایلی دانلود نشده است.',
+                      style: TextStyle(color: Colors.grey))
+                else
+                  ..._history.take(8).map(
+                        (item) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(item.kind == 'video'
+                              ? Icons.videocam_outlined
+                              : Icons.image_outlined),
+                          title: Text(item.name),
+                          subtitle: Text(item.savedAt.replaceFirst('T', ' ').split('.').first),
+                          trailing: const Icon(Icons.check_circle,
+                              color: Colors.green, size: 18),
+                        ),
+                      ),
+              ],
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }
