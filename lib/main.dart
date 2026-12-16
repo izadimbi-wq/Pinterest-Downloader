@@ -187,6 +187,8 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
     return null;
   }
 
+  static const String _backendBaseUrl = 'https://avaraha-pinterest-backend.onrender.com';
+
   Future<void> _inspectLink() async {
     final input = _linkController.text.trim();
     if (!_isPinterestUrl(input)) {
@@ -200,98 +202,55 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
     setState(() {
       _busy = true;
       _media = null;
-      _message = 'در حال بررسی صفحه و شناسایی فایل اصلی…';
+      _message = 'در حال بررسی لینک از طریق سرور آوا و رها…';
     });
 
     try {
-      final response = await _dio.get<String>(
-        input,
-        options: Options(responseType: ResponseType.plain),
+      final response = await _dio.post<Map<String, dynamic>>(
+        '$_backendBaseUrl/v1/resolve',
+        data: {'url': input},
+        options: Options(
+          headers: {'Content-Type': 'application/json'},
+          receiveTimeout: const Duration(seconds: 45),
+        ),
       );
-      final pageUrl = response.realUri.toString();
-      final document = html_parser.parse(response.data ?? '');
-      final videoUrl = _meta(document, [
-        'meta[property="og:video:secure_url"]',
-        'meta[property="og:video"]',
-        'meta[name="twitter:player:stream"]',
-      ]);
-      final imageUrl = _meta(document, [
-        'meta[property="og:image"]',
-        'meta[name="twitter:image"]',
-      ]);
-
-      // Pinterest often embeds the actual MP4 URL in page JSON rather than
-      // exposing it through Open Graph metadata.
-      String? directVideo = videoUrl;
-      final videoSource = document.querySelector('video source')?.attributes['src'] ??
-          document.querySelector('video')?.attributes['src'];
-      directVideo ??= videoSource;
-
-      String normalizeEmbeddedUrl(String value) => value
-          .replaceAll(r'\u002F', '/')
-          .replaceAll(r'\/', '/')
-          .replaceAll('&amp;', '&')
-          .replaceAll(r'\u003D', '=');
-
-      if (directVideo == null || directVideo.isEmpty) {
-        final scripts = document.querySelectorAll('script').map((e) => e.text).join('\n');
-        final patterns = <RegExp>[
-          RegExp(r'"video_url"\s*:\s*"([^"]+)"', caseSensitive: false),
-          RegExp(r'"url"\s*:\s*"(https?:\\?/\\?/[^"]+\.mp4[^"]*)"', caseSensitive: false),
-          RegExp(r'(https?:\\?/\\?/[^"\s]+\.mp4(?:\?[^"\s]*)?)', caseSensitive: false),
-        ];
-        for (final pattern in patterns) {
-          final match = pattern.firstMatch(scripts);
-          if (match != null) {
-            directVideo = normalizeEmbeddedUrl(match.group(1)!);
-            break;
-          }
-        }
+      final data = response.data ?? <String, dynamic>{};
+      final items = (data['media'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .where((item) => item['url'] is String && item['kind'] is String)
+          .toList();
+      if (items.isEmpty) {
+        throw Exception('سرور فایل رسانه عمومی و قابل دریافت پیدا نکرد.');
       }
 
-      final videoCandidate = directVideo == null
-          ? null
-          : normalizeEmbeddedUrl(directVideo);
-      final candidate = videoCandidate != null &&
-              (videoCandidate.startsWith('http') || videoCandidate.startsWith('//'))
-          ? videoCandidate
-          : imageUrl;
-      if (candidate == null) {
-        throw Exception(
-          'فایل رسانه در اطلاعات عمومی این پین پیدا نشد؛ ممکن است خصوصی، محدود یا نیازمند ورود باشد.',
-        );
-      }
-
-      final resolved = candidate.startsWith('//') ? 'https:$candidate' : candidate;
-      final uri = Uri.tryParse(resolved);
-      if (uri == null || !uri.hasScheme || !(uri.scheme == 'https' || uri.scheme == 'http')) {
-        throw Exception('نشانی فایل رسانه معتبر نیست.');
-      }
-
-      final mediaPath = uri.path.toLowerCase();
-      if (mediaPath.endsWith('.m3u8')) {
-        throw Exception('این پین فقط جریان HLS ارائه می‌کند؛ دانلود مستقیم این قالب هنوز پشتیبانی نمی‌شود.');
-      }
-      final looksLikeVideo = videoCandidate != null &&
-          (mediaPath.endsWith('.mp4') || mediaPath.contains('/video/'));
-      final kind = looksLikeVideo ? MediaKind.video : MediaKind.image;
+      // Prefer video when the Pin provides one; otherwise use its first image.
+      final selected = items.firstWhere(
+        (item) => item['kind'] == 'video',
+        orElse: () => items.first,
+      );
+      final sourceUrl = selected['url'] as String;
+      final kind = selected['kind'] == 'video' ? MediaKind.video : MediaKind.image;
+      final proxyUri = Uri.parse('$_backendBaseUrl/v1/media')
+          .replace(queryParameters: {'url': sourceUrl});
 
       if (!mounted) return;
       setState(() {
         _media = PinterestMedia(
-          url: resolved,
+          url: proxyUri.toString(),
           kind: kind,
-          pageUrl: pageUrl,
-          title: document.querySelector('title')?.text.trim(),
+          pageUrl: input,
+          title: data['title'] as String?,
         );
         _message = kind == MediaKind.video
-            ? 'ویدئو شناسایی شد. برای ذخیره در گالری دانلود را بزنید.'
-            : 'تصویر شناسایی شد. برای ذخیره در گالری دانلود را بزنید.';
+            ? 'ویدئو از طریق سرور شناسایی شد؛ برای ذخیره دانلود را بزنید.'
+            : 'تصویر از طریق سرور شناسایی شد؛ برای ذخیره دانلود را بزنید.';
       });
     } on DioException catch (error) {
       if (!mounted) return;
-      setState(() => _message =
-          'دریافت اطلاعات صفحه ناموفق بود: ${error.message ?? 'خطای شبکه'}');
+      final body = error.response?.data;
+      final serverMessage = body is Map ? body['message']?.toString() : null;
+      setState(() => _message = serverMessage ??
+          'ارتباط با سرور آوا و رها ناموفق بود: ${error.message ?? 'خطای شبکه'}');
     } catch (error) {
       if (!mounted) return;
       setState(() => _message = error.toString().replaceFirst('Exception: ', ''));
