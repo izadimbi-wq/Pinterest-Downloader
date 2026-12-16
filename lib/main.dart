@@ -81,7 +81,7 @@ class _LinkHomePageState extends State<LinkHomePage> {
 
   void _acceptSharedText(String? raw) {
     if (!mounted || raw == null || raw.trim().isEmpty) return;
-    final candidate = raw.trim().split(RegExp(r'\\s+')).first;
+    final candidate = raw.trim().split(RegExp(r'\s+')).first;
     setState(() {
       _linkController.text = candidate;
       _isValid = _isPinterestUrl(candidate);
