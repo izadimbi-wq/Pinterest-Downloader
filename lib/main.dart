@@ -228,17 +228,17 @@ class _DownloaderHomePageState extends State<DownloaderHomePage> {
       directVideo ??= videoSource;
 
       String normalizeEmbeddedUrl(String value) => value
-          .replaceAll(r'\\u002F', '/')
-          .replaceAll(r'\\/', '/')
+          .replaceAll(r'\u002F', '/')
+          .replaceAll(r'\/', '/')
           .replaceAll('&amp;', '&')
-          .replaceAll('\\u003D', '=');
+          .replaceAll(r'\u003D', '=');
 
       if (directVideo == null || directVideo.isEmpty) {
-        final scripts = document.querySelectorAll('script').map((e) => e.text).join('\\n');
+        final scripts = document.querySelectorAll('script').map((e) => e.text).join('\n');
         final patterns = <RegExp>[
-          RegExp(r'"video_url"\\s*:\\s*"([^"]+)"', caseSensitive: false),
+          RegExp(r'"video_url"\s*:\s*"([^"]+)"', caseSensitive: false),
           RegExp(r'"url"\\s*:\\s*"(https?:\\\\?/\\\\?/[^"]+\\.mp4[^"]*)"', caseSensitive: false),
-          RegExp(r'(https?:\\\\?/\\\\?/[^"\\s]+\\.mp4(?:\\?[^"\\s]*)?)', caseSensitive: false),
+          RegExp(r'(https?:\\?/\\?/[^"\s]+\.mp4(?:\?[^"\s]*)?)', caseSensitive: false),
         ];
         for (final pattern in patterns) {
           final match = pattern.firstMatch(scripts);
