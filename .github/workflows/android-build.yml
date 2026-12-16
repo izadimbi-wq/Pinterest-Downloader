@@ -1,4 +1,4 @@
-name: Android APK
+name: AVaRaha Android APK
 
 on:
   push:
@@ -40,9 +40,9 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
-      - name: Upload APK
+      - name: Rename APK\n        run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/AVaRaha.apk\n\n      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Pinterest-Downloader-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: AVaRaha
+          path: build/app/outputs/flutter-apk/AVaRaha.apk
           if-no-files-found: error
