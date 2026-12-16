@@ -4,11 +4,11 @@ import 'dart:async';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const PinterestDownloaderApp());
+  runApp(const AvaRahaApp());
 }
 
-class PinterestDownloaderApp extends StatelessWidget {
-  const PinterestDownloaderApp({super.key});
+class AvaRahaApp extends StatelessWidget {
+  const AvaRahaApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -18,7 +18,7 @@ class PinterestDownloaderApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFE60023),
+          seedColor: const Color(0xFF6254C7),
           brightness: Brightness.light,
         ),
         scaffoldBackgroundColor: const Color(0xFFF8F8FA),
@@ -35,7 +35,7 @@ class PinterestDownloaderApp extends StatelessWidget {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFFE60023), width: 1.5),
+            borderSide: const BorderSide(color: Color(0xFF6254C7), width: 1.5),
           ),
         ),
       ),
@@ -84,10 +84,11 @@ class _LinkHomePageState extends State<LinkHomePage> {
     final candidate = raw.trim().split(RegExp(r'\s+')).first;
     setState(() {
       _linkController.text = candidate;
-      _isValid = _isPinterestUrl(candidate);
+      final service = _serviceForUrl(candidate);
+      _isValid = service != null;
       _message = _isValid
-          ? 'لینک از طریق اشتراک‌گذاری دریافت شد.'
-          : 'متن اشتراک‌گذاری‌شده دریافت شد؛ لطفاً لینک Pinterest را بررسی کنید.';
+          ? 'لینک $service از طریق اشتراک‌گذاری دریافت شد.'
+          : 'متن اشتراک‌گذاری‌شده دریافت شد؛ لطفاً نشانی لینک را بررسی کنید.';
     });
   }
 
@@ -102,21 +103,33 @@ class _LinkHomePageState extends State<LinkHomePage> {
     final uri = Uri.tryParse(value.trim());
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
     final host = uri.host.toLowerCase();
-    return host == 'pinterest.com' ||
-        host.endsWith('.pinterest.com') ||
-        host == 'pin.it';
+    return _serviceForUrl(value) != null;
+  }
+
+  String? _serviceForUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    final host = uri.host.toLowerCase();
+    if (host == 'pinterest.com' || host.endsWith('.pinterest.com') || host == 'pin.it') return 'Pinterest';
+    if (host == 'instagram.com' || host.endsWith('.instagram.com')) return 'Instagram';
+    if (host == 'youtube.com' || host.endsWith('.youtube.com') || host == 'youtu.be') return 'YouTube';
+    if (host == 'tiktok.com' || host.endsWith('.tiktok.com')) return 'TikTok';
+    if (host == 'facebook.com' || host.endsWith('.facebook.com') || host == 'fb.watch') return 'Facebook';
+    if (host == 'x.com' || host.endsWith('.x.com') || host == 'twitter.com' || host.endsWith('.twitter.com')) return 'X';
+    return null;
   }
 
   void _checkLink() {
     final value = _linkController.text.trim();
-    final valid = _isPinterestUrl(value);
+    final service = _serviceForUrl(value);
+    final valid = service != null;
     setState(() {
       _isValid = valid;
       _message = value.isEmpty
-          ? 'ابتدا لینک یک پین را وارد کنید.'
+          ? 'ابتدا لینک محتوا را وارد کنید.'
           : valid
-              ? 'لینک شناسایی شد. مرحله دریافت محتوا در گام بعدی فعال می‌شود.'
-              : 'این نشانی، لینک معتبر Pinterest به نظر نمی‌رسد.';
+              ? 'لینک $service شناسایی شد. پشتیبانی از دریافت محتوا برای این سرویس به‌صورت مرحله‌ای فعال می‌شود.'
+              : 'این لینک از سرویس‌های شناخته‌شده پشتیبانی‌شده نیست.';
     });
   }
 
@@ -178,13 +191,13 @@ class _LinkHomePageState extends State<LinkHomePage> {
                     ),
                     const SizedBox(height: 24),
                     const Text(
-                      'دانلود از Pinterest',
+                      'دانلود از شبکه‌های اجتماعی',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      'لینک پین را از Pinterest به اشتراک بگذارید یا اینجا وارد کنید.',
+                      'لینک محتوا را از برنامه موردنظر به اشتراک بگذارید یا اینجا وارد کنید.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 14,
@@ -203,7 +216,7 @@ class _LinkHomePageState extends State<LinkHomePage> {
                         _isValid = false;
                       }),
                       decoration: InputDecoration(
-                        hintText: 'https://www.pinterest.com/pin/...',
+                        hintText: 'لینک Pinterest، Instagram، YouTube و ...',
                         hintStyle: const TextStyle(fontSize: 13),
                         prefixIcon: const Icon(Icons.link_rounded),
                         suffixIcon: IconButton(
